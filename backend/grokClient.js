@@ -354,7 +354,7 @@ class GrokClient {
             this.pendingDisconnect = null;
             
             if (farewellMessage) {
-              console.log(`[Grok ${this.sessionId}] Farewell message spoken, now disconnecting...`);
+              console.log(`[Grok ${this.sessionId}] Farewell message generated, waiting for audio playback...`);
               // Send function result to complete the function call properly
               if (callId) {
                 this.sendEvent('conversation.item.create', {
@@ -365,15 +365,32 @@ class GrokClient {
                   },
                 });
               }
+              
+              // IMPORTANT: Wait for Twilio to finish playing the audio to the user
+              // The farewell audio has been generated and sent to Twilio, but we need
+              // to give Twilio time to actually play it before disconnecting the call.
+              // Estimate: ~1 second per 10 words + 500ms buffer
+              const wordCount = farewellMessage.split(' ').length;
+              const estimatedDurationMs = (wordCount * 200) + 1000; // 100ms per word + 1s buffer
+              
+              console.log(`[Grok ${this.sessionId}] Waiting ${estimatedDurationMs}ms for farewell to play (${wordCount} words)`);
+              
+              setTimeout(() => {
+                console.log(`[Grok ${this.sessionId}] Farewell message played, now disconnecting...`);
+                // Now safe to disconnect - farewell has been played to the user
+                this.callbacks.onFunctionCall('end_call', {
+                  reason: reason,
+                  collectedData: data,
+                });
+              }, estimatedDurationMs);
             } else {
               console.log(`[Grok ${this.sessionId}] Response complete, now disconnecting...`);
+              // No farewell message - disconnect immediately
+              this.callbacks.onFunctionCall('end_call', {
+                reason: reason,
+                collectedData: data,
+              });
             }
-            
-            // Now safe to disconnect - farewell has been spoken
-            this.callbacks.onFunctionCall('end_call', {
-              reason: reason,
-              collectedData: data,
-            });
           }
           break;
 
