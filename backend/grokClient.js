@@ -159,13 +159,13 @@ class GrokClient {
           {
             type: 'function',
             name: 'end_call',
-            description: 'End the call when you have successfully collected all required information OR when the user requests to end. Include a farewell message that will be spoken before disconnecting. Return all collected data in structured JSON format.',
+            description: 'IMPORTANT: FIRST speak your farewell message out loud to the user (e.g., "Okay great, have a good day John! We\'ll see you on Thursday."), THEN call this function. Only call this function AFTER you have already spoken the farewell. This function ends the call and returns all collected data.',
             parameters: {
               type: 'object',
               properties: {
                 farewell_message: {
                   type: 'string',
-                  description: 'The farewell message to speak before ending the call (e.g., "Okay great, have a good day John! We\'ll see you on Thursday."). This will be spoken to the user before the call ends.',
+                  description: 'The exact farewell message you just spoke to the user (for logging purposes). This should match what you already said out loud before calling this function.',
                 },
                 reason: {
                   type: 'string',
@@ -350,33 +350,22 @@ class GrokClient {
           
           // Check if there's a pending disconnect (after farewell message)
           if (this.pendingDisconnect) {
-            const { callId, reason, data, farewellMessage } = this.pendingDisconnect;
-            this.pendingDisconnect = null;
+            const { reason, data, farewellMessage } = this.pendingDisconnect;
+            this.pendingDisconnect = null; // Clear immediately to prevent duplicates
             
             if (farewellMessage) {
-              console.log(`[Grok ${this.sessionId}] Farewell message generated, waiting for audio playback...`);
-              // Send function result to complete the function call properly
-              if (callId) {
-                this.sendEvent('conversation.item.create', {
-                  item: {
-                    type: 'function_call_output',
-                    call_id: callId,
-                    output: JSON.stringify({ success: true, message: 'Call ended gracefully' }),
-                  },
-                });
-              }
-              
               // IMPORTANT: Wait for Twilio to finish playing the audio to the user
               // The farewell audio has been generated and sent to Twilio, but we need
               // to give Twilio time to actually play it before disconnecting the call.
-              // Estimate: ~1 second per 10 words + 500ms buffer
+              // Average speech rate is ~150 words per minute = 400ms per word
+              // Add extra buffer for network latency and to ensure full playback
               const wordCount = farewellMessage.split(' ').length;
-              const estimatedDurationMs = (wordCount * 200) + 1000; // 100ms per word + 1s buffer
+              const estimatedDurationMs = Math.max(2000, (wordCount * 400) + 1500);
               
               console.log(`[Grok ${this.sessionId}] Waiting ${estimatedDurationMs}ms for farewell to play (${wordCount} words)`);
               
               setTimeout(() => {
-                console.log(`[Grok ${this.sessionId}] Farewell message played, now disconnecting...`);
+                console.log(`[Grok ${this.sessionId}] Farewell complete, disconnecting now...`);
                 // Now safe to disconnect - farewell has been played to the user
                 this.callbacks.onFunctionCall('end_call', {
                   reason: reason,
@@ -384,7 +373,7 @@ class GrokClient {
                 });
               }, estimatedDurationMs);
             } else {
-              console.log(`[Grok ${this.sessionId}] Response complete, now disconnecting...`);
+              console.log(`[Grok ${this.sessionId}] No farewell, disconnecting now...`);
               // No farewell message - disconnect immediately
               this.callbacks.onFunctionCall('end_call', {
                 reason: reason,
@@ -514,12 +503,20 @@ class GrokClient {
 
       // Handle end_call function
       if (name === 'end_call') {
-        console.log(`[Grok ${this.sessionId}] AI requested to end call. Reason: ${args.reason}`);
-        if (args.farewell_message) {
-          console.log(`[Grok ${this.sessionId}] Farewell message: ${args.farewell_message}`);
+        // Prevent duplicate calls - if already pending, ignore
+        if (this.pendingDisconnect) {
+          console.log(`[Grok ${this.sessionId}] Ignoring duplicate end_call - already pending disconnect`);
+          return;
         }
         
-        // Store disconnect info - we'll process it after the AI finishes speaking
+        console.log(`[Grok ${this.sessionId}] AI requested to end call. Reason: ${args.reason}`);
+        if (args.farewell_message) {
+          console.log(`[Grok ${this.sessionId}] Farewell message will be: ${args.farewell_message}`);
+        }
+        
+        // Store disconnect info - we'll process it after the CURRENT response completes
+        // The AI has already started speaking the farewell as part of this response
+        // We just need to wait for it to finish before disconnecting
         this.pendingDisconnect = { 
           callId: callId,
           reason: args.reason, 
@@ -527,44 +524,24 @@ class GrokClient {
           farewellMessage: args.farewell_message
         };
         
-        // If there's a farewell message, speak it first before disconnecting
-        // Do NOT send function result yet - we'll send it after speaking the farewell
-        if (args.farewell_message) {
-          // Add farewell message to conversation as assistant message
+        // Send function result to complete the function call
+        if (callId) {
           this.sendEvent('conversation.item.create', {
             item: {
-              type: 'message',
-              role: 'assistant',
-              content: [
-                {
-                  type: 'text',
-                  text: args.farewell_message,
-                },
-              ],
+              type: 'function_call_output',
+              call_id: callId,
+              output: JSON.stringify({ 
+                success: true, 
+                message: 'Call ending after farewell' 
+              }),
             },
           });
-          
-          // Trigger response to generate audio for the farewell message
-          this.sendEvent('response.create', {
-            modalities: ['text', 'audio'],
-          });
-          
-          console.log(`[Grok ${this.sessionId}] Speaking farewell message before disconnect`);
-        } else {
-          // No farewell message - send function result and disconnect immediately
-          if (callId) {
-            this.sendEvent('conversation.item.create', {
-              item: {
-                type: 'function_call_output',
-                call_id: callId,
-                output: JSON.stringify({ success: true, message: 'Call ending' }),
-              },
-            });
-          }
-          // Will disconnect in response.done
         }
         
-        // Do NOT call onFunctionCall yet - wait for response.done
+        // DO NOT trigger a new response.create - that causes loops!
+        // The farewell is being spoken in the CURRENT response
+        // We'll disconnect after response.done + delay for audio playback
+        console.log(`[Grok ${this.sessionId}] Waiting for current response to complete...`);
       }
     } catch (error) {
       console.error(`[Grok ${this.sessionId}] Failed to parse function arguments:`, error.message);
