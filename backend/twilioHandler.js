@@ -207,8 +207,8 @@ async function handleMediaStreamConnection(ws) {
             // This eliminates conversion overhead and reduces latency
             state.grokClient.sendAudio(data.media.payload);
 
-            sessionManager.incrementAudioChunks(state.sessionId);
-            sessionManager.updateActivity(state.sessionId);
+            // sessionManager.incrementAudioChunks(state.sessionId);
+            // sessionManager.updateActivity(state.sessionId);
           } catch (error) {
             console.error(`[Twilio ${state.callSid}] Audio processing error:`, error.message);
           }
