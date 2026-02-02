@@ -14,6 +14,7 @@ class GrokClient {
     this.ws = null;
     this.isConnected = false;
     this.options = options; // Store options for session configuration
+    this.pendingDisconnect = null; // Track pending disconnect after farewell message
     this.callbacks = {
       onTranscript: callbacks.onTranscript || (() => {}),
       onAudioResponse: callbacks.onAudioResponse || (() => {}),
@@ -158,13 +159,13 @@ class GrokClient {
           {
             type: 'function',
             name: 'end_call',
-            description: 'End the call when you have successfully collected all required information OR when the user requests to end. You MUST include a farewell_message that will be spoken to the client before disconnecting. Return all collected data in structured JSON format.',
+            description: 'End the call when you have successfully collected all required information OR when the user requests to end. Include a farewell message that will be spoken before disconnecting. Return all collected data in structured JSON format.',
             parameters: {
               type: 'object',
               properties: {
                 farewell_message: {
                   type: 'string',
-                  description: 'The goodbye message to say to the client before ending the call. MUST be in format: "Okay great, have a good day [Client Name]! We\'ll see you on [DAY]." Example: "Okay great, have a good day John! We\'ll see you on Monday."',
+                  description: 'The farewell message to speak before ending the call (e.g., "Okay great, have a good day John! We\'ll see you on Thursday."). This will be spoken to the user before the call ends.',
                 },
                 reason: {
                   type: 'string',
@@ -175,7 +176,7 @@ class GrokClient {
                   type: 'object',
                   description: 'All data collected during the call',
                   properties: {
-                    marketer_id_number: { type: 'string', description: 'Team member ID number in 3-digit format with leading zeros (e.g., 001, 011, 023)' },
+                    marketer_id_number: { type: 'string', description: 'Team member ID number in 3-digit format (e.g., 001, 011, 023). IMPORTANT: Always format as 3 digits with leading zeros.' },
                     firstName: { type: 'string', description: 'Homeowner first name' },
                     lastName: { type: 'string', description: 'Homeowner last name' },
                     phone: { type: 'string', description: 'Phone number' },
@@ -193,7 +194,7 @@ class GrokClient {
                         },
                       },
                     },
-                    appointmentDate: { type: 'string', description: 'Scheduled date (e.g., Saturday, January 25, 2026)' },
+                    appointmentDate: { type: 'string', description: 'Scheduled date in full format (e.g., "Saturday, January 25, 2026" or "Wednesday, February 5, 2026"). IMPORTANT: Never use relative terms like "today", "tomorrow", or "next Monday" - always provide the complete date with day name, month name, day number, and year.' },
                     appointmentTime: { type: 'string', description: 'Scheduled time (e.g., 6:00 PM)' },
                     appointmentConfirmed: { type: 'boolean', description: 'Whether appointment was successfully scheduled' },
                   },
@@ -290,9 +291,11 @@ class GrokClient {
           break;
 
         case 'response.function_call_arguments.done':
-          // Function call arguments complete - actual handling happens in response.output_item.done
+          // Function call complete - handle it
           console.log(`[Grok ${this.sessionId}] Function call arguments complete`);
-          // Note: Do NOT handle here - will be handled in response.output_item.done to avoid duplicates
+          if (message.name && message.arguments) {
+            this.handleFunctionCall(message.name, message.arguments, message.call_id);
+          }
           break;
 
         // Assistant transcript (streaming)
@@ -344,6 +347,34 @@ class GrokClient {
 
         case 'response.done':
           console.log(`[Grok ${this.sessionId}] Response complete`);
+          
+          // Check if there's a pending disconnect (after farewell message)
+          if (this.pendingDisconnect) {
+            const { callId, reason, data, farewellMessage } = this.pendingDisconnect;
+            this.pendingDisconnect = null;
+            
+            if (farewellMessage) {
+              console.log(`[Grok ${this.sessionId}] Farewell message spoken, now disconnecting...`);
+              // Send function result to complete the function call properly
+              if (callId) {
+                this.sendEvent('conversation.item.create', {
+                  item: {
+                    type: 'function_call_output',
+                    call_id: callId,
+                    output: JSON.stringify({ success: true, message: 'Call ended gracefully' }),
+                  },
+                });
+              }
+            } else {
+              console.log(`[Grok ${this.sessionId}] Response complete, now disconnecting...`);
+            }
+            
+            // Now safe to disconnect - farewell has been spoken
+            this.callbacks.onFunctionCall('end_call', {
+              reason: reason,
+              collectedData: data,
+            });
+          }
           break;
 
         // Ping/pong for keep-alive
@@ -422,52 +453,6 @@ class GrokClient {
       const args = typeof argumentsStr === 'string' ? JSON.parse(argumentsStr) : argumentsStr;
       console.log(`[Grok ${this.sessionId}] Function args:`, args);
 
-      // Handle get_faq_answer function
-      if (name === 'get_faq_answer') {
-        const topic = args.question_topic?.toLowerCase().trim() || '';
-        console.log(`[Grok ${this.sessionId}] FAQ lookup for topic: ${topic}`);
-        
-        // Get FAQ database from config
-        const faqDb = config.faqDatabase || {};
-        
-        // Try to find matching FAQ entry (exact match or partial match)
-        let answer = null;
-        
-        // First try exact match
-        if (faqDb[topic]) {
-          answer = faqDb[topic];
-        } else {
-          // Try partial match - find if topic contains any key
-          for (const [key, value] of Object.entries(faqDb)) {
-            if (topic.includes(key) || key.includes(topic)) {
-              answer = value;
-              break;
-            }
-          }
-        }
-        
-        if (answer) {
-          console.log(`[Grok ${this.sessionId}] FAQ answer found: ${answer}`);
-          if (callId) {
-            this.sendFunctionResult(callId, {
-              success: true,
-              answer: answer,
-              message: `Answer found for "${topic}"`
-            });
-          }
-        } else {
-          console.log(`[Grok ${this.sessionId}] No FAQ answer found for: ${topic}`);
-          if (callId) {
-            this.sendFunctionResult(callId, {
-              success: false,
-              answer: 'Our expert will be able to provide detailed information about that during your free estimate.',
-              message: `No specific answer found for "${topic}". Defaulting to expert response.`
-            });
-          }
-        }
-        return;
-      }
-
       // Handle validate_time_window function
       if (name === 'validate_time_window') {
         const appointmentMinutes = this.parseTimeToMinutes(args.appointment_time);
@@ -513,32 +498,56 @@ class GrokClient {
       // Handle end_call function
       if (name === 'end_call') {
         console.log(`[Grok ${this.sessionId}] AI requested to end call. Reason: ${args.reason}`);
-        console.log(`[Grok ${this.sessionId}] Farewell message: ${args.farewell_message}`);
-        
-        // Send function result back to Grok
-        if (callId) {
-          this.sendFunctionResult(callId, { success: true, message: 'Speaking farewell message' });
+        if (args.farewell_message) {
+          console.log(`[Grok ${this.sessionId}] Farewell message: ${args.farewell_message}`);
         }
         
-        // Create a conversation item with the farewell message
-        this.sendEvent('conversation.item.create', {
-          item: {
-            type: 'message',
-            role: 'assistant',
-            content: [
-              {
-                type: 'input_text',
-                text: args.farewell_message || 'Goodbye!'
-              }
-            ]
+        // Store disconnect info - we'll process it after the AI finishes speaking
+        this.pendingDisconnect = { 
+          callId: callId,
+          reason: args.reason, 
+          data: args.collectedData,
+          farewellMessage: args.farewell_message
+        };
+        
+        // If there's a farewell message, speak it first before disconnecting
+        // Do NOT send function result yet - we'll send it after speaking the farewell
+        if (args.farewell_message) {
+          // Add farewell message to conversation as assistant message
+          this.sendEvent('conversation.item.create', {
+            item: {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'text',
+                  text: args.farewell_message,
+                },
+              ],
+            },
+          });
+          
+          // Trigger response to generate audio for the farewell message
+          this.sendEvent('response.create', {
+            modalities: ['text', 'audio'],
+          });
+          
+          console.log(`[Grok ${this.sessionId}] Speaking farewell message before disconnect`);
+        } else {
+          // No farewell message - send function result and disconnect immediately
+          if (callId) {
+            this.sendEvent('conversation.item.create', {
+              item: {
+                type: 'function_call_output',
+                call_id: callId,
+                output: JSON.stringify({ success: true, message: 'Call ending' }),
+              },
+            });
           }
-        });
+          // Will disconnect in response.done
+        }
         
-        // Trigger response to speak the farewell message
-        this.sendEvent('response.create', {});
-        
-        // Notify the server to end the call (will happen after delay)
-        this.callbacks.onFunctionCall(name, args);
+        // Do NOT call onFunctionCall yet - wait for response.done
       }
     } catch (error) {
       console.error(`[Grok ${this.sessionId}] Failed to parse function arguments:`, error.message);
@@ -558,29 +567,6 @@ class GrokClient {
     });
     // Trigger response after function result
     this.sendEvent('response.create');
-  }
-
-  /**
-   * Send a text message as if from user (for system prompts/warnings)
-   * This triggers an AI response
-   */
-  sendTextMessage(role, content) {
-    this.sendEvent('conversation.item.create', {
-      item: {
-        type: 'message',
-        role: role, // 'user' or 'assistant'
-        content: [
-          {
-            type: 'input_text',
-            text: content,
-          },
-        ],
-      },
-    });
-    // Trigger AI response if it's a user message
-    if (role === 'user') {
-      this.sendEvent('response.create');
-    }
   }
 
   /**
