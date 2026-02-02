@@ -3,7 +3,6 @@ const path = require('path');
 const fs = require('fs');
 const config = require('./config');
 
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 /**
  * Google Sheets client for saving collected data
  */
@@ -21,7 +20,7 @@ class SheetsClient {
     if (this.initialized) return;
 
     try {
-      const credentialsPath = path.resolve(config.sheets.credentialsPath);
+     const credentialsPath = path.resolve(config.sheets.credentialsPath);
 
       // Check if credentials file exists
       if (!fs.existsSync(credentialsPath)) {
@@ -65,7 +64,6 @@ class SheetsClient {
         spreadsheetId: config.sheets.spreadsheetId,
       });
       console.log('[Sheets] Connected to spreadsheet:', response.data.properties.title);
-      console.log("Sheet Name:", config.sheets.sheetName)
     } catch (error) {
       console.error('[Sheets] Failed to verify connection:', error.message);
       throw error;
@@ -76,9 +74,10 @@ class SheetsClient {
    * Append collected data to the spreadsheet
    * @param {string} sessionId
    * @param {object} data - appointment/contact data from Stone Home Solutions
+   * @param {array} conversationHistory - array of conversation messages
    * @returns {boolean}
    */
-  async appendData(sessionId, data) {
+  async appendData(sessionId, data, conversationHistory = []) {
     if (!this.initialized || !this.sheets) {
       console.warn('[Sheets] Not initialized, skipping data save');
       console.log('[Sheets] Would have saved:', { sessionId, ...data });
@@ -92,25 +91,63 @@ class SheetsClient {
 
     try {
       const timestamp = new Date().toISOString();
-      // Columns: Timestamp, SessionID, FirstName, LastName, Phone, ZipCode, City, StreetAddress, CoOwner, AppointmentDate, AppointmentTime, Confirmed
+      
+      // Format conversation as JSON string for easy copy-paste
+      // Convert to simpler format: [{role, text}, {role, text}, ...]
+      const formattedConversation = conversationHistory.map(msg => ({
+        role: msg.role,
+        text: msg.content,
+        time: msg.timestamp
+      }));
+      
+      const conversationJson = formattedConversation.length > 0 
+        ? JSON.stringify(formattedConversation, null, 2) 
+        : '';
+      
+      // Extract day name from appointmentDate if available
+      let appointmentDay = '';
+      if (data.appointmentDate) {
+        try {
+          // appointmentDate is now in MM/DD/YYYY format (e.g., "02/02/2026")
+          const dateParts = data.appointmentDate.split('/');
+          if (dateParts.length === 3) {
+            const month = parseInt(dateParts[0], 10) - 1; // Month is 0-indexed
+            const day = parseInt(dateParts[1], 10);
+            const year = parseInt(dateParts[2], 10);
+            const dateObj = new Date(year, month, day);
+            const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            appointmentDay = dayNames[dateObj.getDay()];
+          }
+        } catch (error) {
+          appointmentDay = '';
+        }
+      }
+      
+      // Columns: Timestamp, Marketer ID, First Name, Spouse/Co Owner, Last Name, Phone, Secondary Number, Email, Address, City, Zip, Energy Bills, Appointment Day, Scheduled For, Appointment Time, Marketer Notes, Appt ID, Conversations
       const values = [[
-        timestamp,
-        sessionId,
-        data.firstName || '',
-        data.lastName || '',
-        data.phone || '',
-        data.zipCode || '',
-        data.city || '',
-        data.streetAddress || '',
-        data.coOwnerName || '',
-        data.appointmentDate || '',
-        data.appointmentTime || '',
-        data.appointmentConfirmed ? 'Yes' : 'No',
+        timestamp,                                  // A: Timestamp
+        data.marketer_id_number || '',              // B: Marketer ID (0XX Format)
+        data.firstName || '',                       // C: Homeowner First Name
+        data.coOwnerName || '',                     // D: Spouse/Co Owner Name
+        data.lastName || '',                        // E: Homeowner Last Name
+        data.phone || '',                           // F: Phone Number
+        '',                                         // G: Secondary Number (not collected)
+        '',                                         // H: Email (not collected)
+        data.streetAddress || '',                   // I: Address
+        data.city || '',                            // J: City
+        data.zipCode || '',                         // K: Zip Code
+        '',                                         // L: Energy Bills (not collected)
+        appointmentDay,                             // M: Appointment Day (e.g., "Monday")
+        data.appointmentDate || '',                 // N: Scheduled For (full date)
+        data.appointmentTime || '',                 // O: Appointment Time
+        '',                                         // P: Marketer Notes (not collected)
+        '',                                  // Q: Appt ID
+        conversationJson,                           // R: Conversations (NEW - conversation history in JSON)
       ]];
 
       const response = await this.sheets.spreadsheets.values.append({
         spreadsheetId: config.sheets.spreadsheetId,
-        range: `${config.sheets.sheetName}!A:L`,
+        range: `${config.sheets.sheetName}!A:R`, // 18 columns total
         valueInputOption: 'RAW',
         insertDataOption: 'INSERT_ROWS',
         resource: { values },
@@ -142,11 +179,30 @@ class SheetsClient {
     }
 
     try {
-      const headers = [['Timestamp', 'Session ID', 'Name', 'Email', 'Phone']];
+      const headers = [[
+        'Timestamp',
+        'Marketer ID (0XX Format)',
+        'Homeowner First Name',
+        'Spouse/Co Owner Name',
+        'Homeowner Last Name',
+        'Phone Number',
+        'Secondary Number',
+        'Email',
+        'Address',
+        'City',
+        'Zip Code',
+        'Energy Bills',
+        'Appointment Day',
+        'Scheduled For',
+        'Appointment Time',
+        'Marketer Notes',
+        'Appt ID',
+        'Conversations'
+      ]];
 
       await this.sheets.spreadsheets.values.update({
         spreadsheetId: config.sheets.spreadsheetId,
-        range: `${config.sheets.sheetName}!A1:E1`,
+        range: `${config.sheets.sheetName}!A1:R1`,
         valueInputOption: 'RAW',
         resource: { values: headers },
       });
@@ -171,7 +227,7 @@ class SheetsClient {
     try {
       const response = await this.sheets.spreadsheets.values.get({
         spreadsheetId: config.sheets.spreadsheetId,
-        range: `${config.sheets.sheetName}!A:E`,
+        range: `${config.sheets.sheetName}!A:R`,
       });
 
       return response.data.values || [];
