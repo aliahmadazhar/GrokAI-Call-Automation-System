@@ -139,6 +139,21 @@ class GrokClient {
         tools: [
           {
             type: 'function',
+            name: 'round_time_to_slot',
+            description: 'MANDATORY: Call this function IMMEDIATELY when the client or marketer mentions a time that is NOT exactly on the hour (:00) or half-hour (:30). Examples: if they say "5:15", "5:45", "6:20", "10:15" - call this function to get the correct rounded time. DO NOT try to calculate the rounded time yourself.',
+            parameters: {
+              type: 'object',
+              properties: {
+                requested_time: {
+                  type: 'string',
+                  description: 'The exact time the client/marketer mentioned (e.g., "5:15 PM", "5:45 AM", "6:20 PM")',
+                },
+              },
+              required: ['requested_time'],
+            },
+          },
+          {
+            type: 'function',
             name: 'validate_time_window',
             description: 'REQUIRED: Call this function EVERY TIME the client mentions they have plans after the appointment. This validates if there is enough time (60 minutes minimum) between the appointment and their plans. Do NOT calculate this yourself - always use this function.',
             parameters: {
@@ -249,8 +264,19 @@ class GrokClient {
 
         // Audio input events
         case 'input_audio_buffer.speech_started':
-          console.log(`[Grok ${this.sessionId}] User speech detected`);
-          // Notify frontend to clear audio queue (handles interruption)
+          console.log(`[Grok ${this.sessionId}] User speech detected - handling interruption`);
+          
+          // Cancel current AI response to stop it immediately
+          // This allows the user's answer to be processed even if they interrupt mid-sentence
+          try {
+            this.cancelResponse();
+            console.log(`[Grok ${this.sessionId}] Cancelled current response due to user interruption`);
+          } catch (error) {
+            // If cancellation fails, log but continue (response might already be complete)
+            console.log(`[Grok ${this.sessionId}] Could not cancel response (may already be complete)`);
+          }
+          
+          // Notify frontend to clear audio queue (handles interruption for web UI)
           this.callbacks.onUserSpeechStarted();
           break;
 
@@ -343,7 +369,7 @@ class GrokClient {
               message.item.call_id
             );
           }
-          break;
+          break;  
 
         case 'response.done':
           console.log(`[Grok ${this.sessionId}] Response complete`);
@@ -450,6 +476,57 @@ class GrokClient {
   }
 
   /**
+   * Round time to nearest 30-minute slot (always round UP)
+   * Handles times like "5:15 PM" → "5:30 PM", "5:45 PM" → "6:00 PM"
+   */
+  roundTimeToSlot(timeStr) {
+    try {
+      const normalized = timeStr.trim().toUpperCase();
+      const match = normalized.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+      
+      if (!match) return null;
+      
+      let hours = parseInt(match[1], 10);
+      const minutes = parseInt(match[2], 10);
+      const period = match[3];
+      
+      // Convert to 24-hour format
+      if (period === 'PM' && hours !== 12) {
+        hours += 12;
+      } else if (period === 'AM' && hours === 12) {
+        hours = 0;
+      }
+      
+      // Round minutes UP to nearest 30
+      let roundedMinutes;
+      if (minutes === 0 || minutes === 30) {
+        // Already on a valid slot
+        roundedMinutes = minutes;
+      } else if (minutes > 0 && minutes <= 30) {
+        // Round up to :30
+        roundedMinutes = 30;
+      } else {
+        // Round up to next hour :00
+        roundedMinutes = 0;
+        hours += 1;
+      }
+      
+      // Format back to 12-hour time
+      const isPM = hours >= 12;
+      let displayHours = hours % 12;
+      if (displayHours === 0) displayHours = 12;
+      
+      const displayMinutes = roundedMinutes.toString().padStart(2, '0');
+      const ampm = isPM ? 'PM' : 'AM';
+      
+      return `${displayHours}:${displayMinutes} ${ampm}`;
+    } catch (e) {
+      console.error(`[Grok ${this.sessionId}] Error rounding time:`, e);
+      return null;
+    }
+  }
+
+  /**
    * Handle function call from AI
    */
   handleFunctionCall(name, argumentsStr, callId) {
@@ -458,6 +535,34 @@ class GrokClient {
     try {
       const args = typeof argumentsStr === 'string' ? JSON.parse(argumentsStr) : argumentsStr;
       console.log(`[Grok ${this.sessionId}] Function args:`, args);
+
+      // Handle round_time_to_slot function
+      if (name === 'round_time_to_slot') {
+        const roundedTime = this.roundTimeToSlot(args.requested_time);
+        
+        console.log(`[Grok ${this.sessionId}] ⏰ Time rounding: "${args.requested_time}" → "${roundedTime}"`);
+        
+        if (roundedTime === null) {
+          if (callId) {
+            this.sendFunctionResult(callId, {
+              success: false,
+              error: true,
+              message: 'Could not parse the time. Please ask the client to clarify.'
+            });
+          }
+          return;
+        }
+        
+        if (callId) {
+          this.sendFunctionResult(callId, {
+            success: true,
+            original_time: args.requested_time,
+            rounded_time: roundedTime,
+            message: `Use this time in your response: ${roundedTime}. Say to the client: "I can get you in at ${roundedTime}. Would that work for you?"`
+          });
+        }
+        return;
+      }
 
       // Handle validate_time_window function
       if (name === 'validate_time_window') {
