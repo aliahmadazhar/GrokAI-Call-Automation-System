@@ -719,6 +719,10 @@ wss.on('connection', async (clientWs, request) => {
     // Text generation complete - flush ElevenLabs to get remaining audio
     onTextDone: (fullText) => {
       elevenLabsClient.flush();
+      // Reset silence timer so the user gets a fresh window to respond AFTER
+      // the bot finishes speaking. Without this, the timer runs during the bot's
+      // own speech and can fire before the user even has a chance to reply.
+      resetSilenceTimeout(sessionId);
     },
 
     onAudioResponse: (base64Audio) => {

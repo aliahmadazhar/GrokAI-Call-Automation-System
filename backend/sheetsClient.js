@@ -193,10 +193,9 @@ class SheetsClient {
         strip(shortDate),                            // N: Scheduled For (m/d/y)
         strip(data.appointmentTime || ''),          // O: Appointment Time
         '',                                         // P: Marketer Notes (not collected)
-        strip(conversationJson),  
-        (data.recordingUrl || ''),                           // Q: Conversations (conversation history in JSON)
-        '',                                         // R: Appt ID (not collected)
-                 // S: Recording Link
+        strip(conversationJson),                    // Q: Transcript (conversation history in JSON)
+        (data.recordingUrl || ''),                  // R: Recording Link
+        '',                                         // S: Appt ID (not collected)
       ]];
       console.log('values saving to sheet', values);
       const response = await this.sheets.spreadsheets.values.append({
@@ -227,7 +226,7 @@ class SheetsClient {
     }
 
     try {
-      const range = `${sheetName}!S${rowNumber}`;
+      const range = `${sheetName}!R${rowNumber}`;
       await this.sheets.spreadsheets.values.update({
         spreadsheetId: config.sheets.spreadsheetId,
         range,
@@ -266,10 +265,9 @@ class SheetsClient {
         'Scheduled For',
         'Appointment Time',
         'Marketer Notes',
-        'Conversations',
-        
+        'Transcript',
+        'Recording Link',
         'Appt ID',
-        'Recording Link'
      
       ]];
 

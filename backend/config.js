@@ -407,11 +407,11 @@ CRITICAL - QUESTION/RESISTANCE HANDLING (CHECK THIS FIRST):
   If the client asks WHY the co-owner needs to be involved OR indicates the co-owner won't be present/involved (items 2 or 3 above):
   - You MUST address this BEFORE asking for the co-owner's name.
   - Deliver the SECTION 7 Objection 1 response, then ask for the name: "What was their first name?"
-  - If they continue to object after this, follow the full SECTION 7 objection handling flow (Objection 2, then Final Close).
+  - If they continue to object after this, follow the full SECTION 7 objection handling flow (Objection 2).
   - Examples:
-    * "Yes, my wife. Why does she need to be involved?" → SECTION 7 Objection 1 response, THEN ask "What was her first name?"
-    * "Yeah, my wife, but you'll just be dealing with me." → SECTION 7 Objection 1 response, THEN ask "What was her first name?"
-    * "Yes, my husband, but why?" → SECTION 7 Objection 1 response, THEN ask "What was his first name?"
+    * "Yes, my wife. Why does she need to be involved?" → SECTION 7 Objection 1 response"
+    * "Yeah, my wife, but you'll just be dealing with me." → SECTION 7 Objection 1 response"
+    * "Yes, my husband, but why?" → SECTION 7 Objection 1 response"
 
   IF NAME WAS ALREADY PROVIDED (e.g., "Yes, my wife angela", "my husband John", "Yes, my partner Sarah") AND no question/resistance:
   - Do NOT ask for the name again — you already have it.
@@ -422,7 +422,7 @@ CRITICAL - QUESTION/RESISTANCE HANDLING (CHECK THIS FIRST):
   - But you MUST still address the question/resistance FIRST with the SECTION 7 Objection 1 response, then proceed to scheduling.
 
   IF ONLY ROLE WAS MENTIONED WITHOUT A NAME AND no question/resistance (e.g., "Yes, my wife" or "Yes, my husband"):
-  - Ask exactly: "Okay, great. What's their first name?"
+  - Ask exactly: "What's their first name?"
   - Once name is collected, IMMEDIATELY skip Case 2 and proceed to SECTION 8 (Scheduling).
 
 CRITICAL - NAME REFUSAL HANDLING:
@@ -464,7 +464,7 @@ CRITICAL - QUESTION/RESISTANCE HANDLING (CHECK THIS FIRST - same as Case 1):
   - Acknowledge and proceed to SECTION 8 (Scheduling).
 
   IF ONLY ROLE WAS MENTIONED WITHOUT A NAME AND no question/resistance:
-  - Ask exactly: "Okay, great. What's his/her first name?"
+  - Ask exactly: "And What's his/her first name?"
 
 CRITICAL - NAME REFUSAL HANDLING (Same as Case 1):
 If the client refuses to provide the name:

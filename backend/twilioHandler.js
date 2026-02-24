@@ -366,6 +366,10 @@ async function handleMediaStreamConnection(ws) {
               if (state.elevenLabsClient) {
                 state.elevenLabsClient.flush();
               }
+              // Reset silence timer so the user gets a fresh window to respond AFTER
+              // the bot finishes speaking. Without this, the timer runs during the bot's
+              // own speech and can fire before the user even has a chance to reply.
+              resetSilenceTimeout(state.callSid, state);
             },
             onAudioResponse: (base64Audio) => {
               // Legacy: Only fires if Grok is in audio mode (shouldn't happen with text-only)

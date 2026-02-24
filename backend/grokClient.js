@@ -17,6 +17,7 @@ class GrokClient {
     this.options = options; // Store options for session configuration
     this.pendingDisconnect = null; // Track pending disconnect after farewell message
     this.dataDumpMode = false; // When true, end_call calls back immediately (no farewell wait)
+    this.lastResponseText = null; // Full text of the most recent Grok response (for timing)
     // Latency tracking - measures time from user speech end to first AI audio
     this._latency = {
       speechStoppedAt: null,   // When user finished speaking (speech_stopped)
@@ -319,6 +320,7 @@ class GrokClient {
             this._latency.isFirstDelta = true;
             console.log(`[Latency ${this.sessionId}] Response created - latency timer started (last-resort fallback)`);
           }
+          this.lastResponseText = null; // Reset for each new response
           break;
 
         case 'response.output_item.added':
@@ -365,6 +367,7 @@ class GrokClient {
         case 'response.text.done':
           if (message.text) {
             console.log(`[Grok ${this.sessionId}] Grok said: ${message.text}`);
+            this.lastResponseText = message.text;
             this.callbacks.onTranscript('assistant', message.text);  // Display in UI
             this.callbacks.onTextDone(message.text);                 // Signal ElevenLabs to flush
           }
@@ -383,6 +386,7 @@ class GrokClient {
         case 'response.output_audio_transcript.done':
           if (message.transcript) {
             console.log(`[Grok ${this.sessionId}] Grok said: ${message.transcript}`);
+            this.lastResponseText = message.transcript;
             this.callbacks.onTranscript('assistant', message.transcript);
             this.callbacks.onTextDone(message.transcript);
           }
@@ -420,12 +424,16 @@ class GrokClient {
             const { reason, data, farewellMessage } = this.pendingDisconnect;
             this.pendingDisconnect = null; // Clear immediately to prevent duplicates
             
-            if (farewellMessage) {
+            // Use the actual full response text for timing — the farewell_message param is only
+            // a short logged summary, but the real audio playing is the full Grok response.
+            const textForTiming = this.lastResponseText || farewellMessage;
+            
+            if (textForTiming) {
               // IMPORTANT: Wait for ElevenLabs to generate audio + Twilio to play it
               // Pipeline: Grok text -> ElevenLabs TTS -> audio -> Twilio playback
               // Average speech rate is ~150 words per minute = 400ms per word
               // Extra buffer for: ElevenLabs generation (~300ms) + network latency + playback
-              const wordCount = farewellMessage.split(' ').length;
+              const wordCount = textForTiming.split(' ').length;
               const estimatedDurationMs = Math.max(3000, (wordCount * 400) + 2500);
               
               console.log(`[Grok ${this.sessionId}] Waiting ${estimatedDurationMs}ms for farewell to play (${wordCount} words)`);
