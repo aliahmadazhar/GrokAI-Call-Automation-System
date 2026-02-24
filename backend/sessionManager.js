@@ -38,7 +38,7 @@ class SessionManager {
     const sessionId = uuidv4();
     const session = {
       id: sessionId,
-      // createdAt: new Date().toISOString(), // NOT USED - commented out to reduce storage
+      createdAt: Date.now(),
       status: 'active',
       conversationHistory: [],
       collectedData: {
@@ -149,7 +149,7 @@ class SessionManager {
           // currentSession.metadata.lastActivityAt = new Date().toISOString(); // NOT USED - commented out
           return currentSession;
         });
-        console.log(`[Session ${sessionId}] ${role}: ${content.substring(0, 100)}...`);
+        // Conversation logging removed - already logged in grokClient
       } catch (error) {
         console.error('[SessionManager] Redis atomic update failed:', error.message);
         // Fallback to in-memory
@@ -164,7 +164,7 @@ class SessionManager {
       if (session) {
         session.conversationHistory.push(message);
         // session.metadata.lastActivityAt = new Date().toISOString(); // NOT USED - commented out
-        console.log(`[Session ${sessionId}] ${role}: ${content.substring(0, 100)}...`);
+        // Conversation logging removed - already logged in grokClient
       }
     }
   }
@@ -183,7 +183,9 @@ class SessionManager {
           Object.assign(currentSession.collectedData, data);
           return currentSession;
         });
-        console.log(`[Session ${sessionId}] Updated collected data:`, updatedSession.collectedData);
+        // Data update logging - only log summary instead of full object
+        const keys = Object.keys(data).filter(k => data[k] !== null).join(', ');
+        if (keys) console.log(`[Session ${sessionId}] Updated: ${keys}`);
       } catch (error) {
         console.error('[SessionManager] Redis atomic update failed:', error.message);
         // Fallback to in-memory
@@ -196,7 +198,9 @@ class SessionManager {
       const session = this.sessions.get(sessionId);
       if (session) {
         Object.assign(session.collectedData, data);
-        console.log(`[Session ${sessionId}] Updated collected data:`, session.collectedData);
+        // Data update logging - only log summary instead of full object
+        const keys = Object.keys(data).filter(k => data[k] !== null).join(', ');
+        if (keys) console.log(`[Session ${sessionId}] Updated: ${keys}`);
       }
     }
   }

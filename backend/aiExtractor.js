@@ -76,6 +76,7 @@ async function extractFromConversation(conversationHistory) {
 - appointmentConfirmed: true if appointment was successfully scheduled, false otherwise
 
 Return ONLY a valid JSON object with these fields. If a field was not provided or is unclear, use null.
+IMPORTANT: Do NOT wrap values in backticks, single quotes, or any extra punctuation. Return plain string values only.
 
 Example output:
 {"marketer_id_number": "001", "firstName": "John", "lastName": "Smith", "phone": "555-123-4567", "zipCode": "75001", "city": "Dallas", "streetAddress": "123 Main St", "coOwnerName": "Mary", "appointmentDate": "Wednesday, January 22, 2026", "appointmentTime": "5:00 PM", "appointmentConfirmed": true}
